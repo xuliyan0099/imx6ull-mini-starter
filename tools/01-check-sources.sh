@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# ============================================================================
+# 01-check-sources.sh —— 校验 sources/ 四棵源码树完整且版本正确
+#
+# 用法：  bash tools/01-check-sources.sh
+# 特点：  纯本地读取，不联网、不解压、不写任何文件
+# 退出码：0 = 全部正确；1 = 有缺失或版本不符
+# ============================================================================
+set -u
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SRC="$ROOT/sources"
+FAIL=0
+
+ok()  { printf '  \033[32m[ OK ]\033[0m %s\n' "$1"; }
+bad() { printf '  \033[31m[FAIL]\033[0m %s\n' "$1"; FAIL=$((FAIL+1)); }
+
+expect_file() {  # expect_file <路径> <说明>
+  if [ -f "$1" ]; then ok "$2"; else bad "$2（缺少 $(basename "$1")）"; fi
+}
+
+expect_line() {  # expect_line <文件> <正则> <说明>
+  if [ -f "$1" ] && grep -qE "$2" "$1"; then ok "$3"; else bad "$3"; fi
+}
+
+echo
+echo "=========================================================="
+echo " sources/ 完整性校验"
+echo "=========================================================="
+
+# ---- U-Boot ---------------------------------------------------------------
+echo
+echo "[U-Boot 2026.10]"
+expect_file "$SRC/u-boot-2026.10/Makefile"                       "顶层 Makefile"
+expect_file "$SRC/u-boot-2026.10/configs/mx6ull_alientek_mini_defconfig" "板级 defconfig"
+expect_file "$SRC/u-boot-2026.10/arch/arm/cpu/armv7/mx6/"        "arch/arm/cpu/armv7/mx6 目录占位"
+expect_line "$SRC/u-boot-2026.10/Makefile" 'VERSION\s*=\s*2026'  "版本 = 2026"
+expect_line "$SRC/u-boot-2026.10/Makefile" 'PATCHLEVEL\s*=\s*10' "版本补丁号 = 10"
+
+# ---- Linux ----------------------------------------------------------------
+echo
+echo "[Linux 7.3.6]"
+expect_file "$SRC/linux-7.3.6/Makefile"                          "顶层 Makefile"
+expect_file "$SRC/linux-7.3.6/arch/arm/kernel/head.S"            "ARM 启动代码"
+expect_file "$SRC/linux-7.3.6/drivers/net/ethernet/freescale/fec_main.c" "FEC 网卡驱动"
+expect_file "$SRC/linux-7.3.6/drivers/gpu/drm/mxsfb/mxsfb_drv.c" "LCDIF(DRM mxsfb) 驱动"
+expect_line "$SRC/linux-7.3.6/Makefile" 'VERSION\s*=\s*7'        "版本 = 7"
+expect_line "$SRC/linux-7.3.6/Makefile" 'PATCHLEVEL\s*=\s*3'     "补丁层 = 3"
+expect_line "$SRC/linux-7.3.6/Makefile" 'SUBLEVEL\s*=\s*6'       "次版本 = 6"
+
+# ---- BusyBox --------------------------------------------------------------
+echo
+echo "[BusyBox 1.38.0]"
+expect_file "$SRC/busybox-1.38.0/Makefile"                       "顶层 Makefile"
+expect_file "$SRC/busybox-1.38.0/networking/telnetd.c"           "networking 源码"
+expect_line "$SRC/busybox-1.38.0/Makefile" 'VERSION\s*=\s*1'      "版本 = 1"
+expect_line "$SRC/busybox-1.38.0/Makefile" 'PATCHLEVEL\s*=\s*38'  "补丁层 = 38"
+expect_line "$SRC/busybox-1.38.0/Makefile" 'SUBLEVEL\s*=\s*0'     "次版本 = 0"
+
+# ---- LVGL -----------------------------------------------------------------
+echo
+echo "[LVGL 9.6.0]"
+expect_file "$SRC/lvgl-9.6.0/lvgl.h"                             "入口头文件 lvgl.h"
+expect_file "$SRC/lvgl-9.6.0/include/lvgl/lv_version.h"          "版本头文件"
+expect_file "$SRC/lvgl-9.6.0/src/core/lv_obj.c"                  "核心对象源码"
+expect_line "$SRC/lvgl-9.6.0/include/lvgl/lv_version.h" 'VERSION_MAJOR\s+9' "主版本 = 9"
+expect_line "$SRC/lvgl-9.6.0/include/lvgl/lv_version.h" 'VERSION_MINOR\s+6' "次版本 = 6"
+
+# ---- 污染检查 -------------------------------------------------------------
+echo
+echo "[干净度检查]"
+if [ -n "$(find "$SRC" -maxdepth 3 -name '.git' -print -quit 2>/dev/null)" ]; then
+  bad "sources/ 里残留 .git"
+else
+  ok "无 .git 残留"
+fi
+if [ -n "$(find "$SRC" -maxdepth 3 -name '*.tar.*' -print -quit 2>/dev/null)" ]; then
+  bad "sources/ 里存在压缩包（应按要求直接放源码树）"
+else
+  ok "无 .tar.* 压缩包"
+fi
+if [ -n "$(find "$SRC/linux-7.3.6" -maxdepth 1 -name '.config' -print -quit 2>/dev/null)" ]; then
+  bad "linux 源码树里有残留 .config"
+else
+  ok "无残留 .config"
+fi
+
+echo
+if [ "$FAIL" -eq 0 ]; then
+  echo -e "\033[32m四棵源码树齐备，可以开始编译。\033[0m"
+  echo
+  exit 0
+fi
+echo -e "\033[31m共 $FAIL 项不通过，先修再编。\033[0m"
+echo
+exit 1
