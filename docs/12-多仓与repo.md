@@ -126,8 +126,89 @@ git clone git@github.com:xuliyan0099/imx6ull-mini-starter-lvgl.git    "$s\lvgl-9
 | `sources/*` 被 starter 仓库当成未跟踪 | 它们是独立仓库 | 已在 `.gitignore` 里排除，`git status` 不会脏 |
 | 改了 `sources/` 里的文件，`repo sync` 后被冲掉 | 没先 `repo start` 开分支 | 动代码前先 `repo start 名字 --all` |
 | 想在 `sources/` 里用 `git log` | 每个目录本来就是独立 git 仓库 | 直接进目录 `git log` 即可 |
+| 编译报 `include/ctype.h:1:1: error: expected identifier` | 符号链接被展开成了 13 字节的文本文件 | 见第六节后半段"从 Windows 搬到 Linux 的两个坑" |
+| 报 `*.S: No such file` 或链接期缺 `_start` | `*.s` 的 ignore 规则把 `.S` 一起吞了 | 同上 |
 
-## 七、为什么不干脆只用单仓
+### 从 Windows 搬到 Linux 的两个坑（真实踩过）
+
+这套代码最初是在 Windows 上整理、再用 `git push` 推到 Beelink 编译的，结果第一次编译直接失败。两个原因都不是 git 用错，而是**Windows 文件系统与 Linux 的语义差异**：
+
+**坑 1：符号链接变成普通文件。** 上游源码树里有 168 个符号链接（U-Boot 62 个、Linux 105 个、BusyBox 2 个），例如：
+
+```
+include/ctype.h -> linux/ctype.h
+scripts/dtc/include-prefixes/arm -> ../../../arch/arm/boot/dts
+```
+
+Windows 默认 `core.symlinks=false`，这些链接被写成"内容就是目标路径"的 13 字节文本文件。Linux 上编译时，`#include <ctype.h>` 打开的是那个 13 字节文件，报错就是 `error: expected identifier or '(' before numeric constant`。
+
+修法（在 Linux 侧执行，因为 Windows 建不了符号链接）：
+
+```bash
+# 用一棵保留了符号链接的原始树做参照，逐条重建
+cd sources/u-boot-2026.10
+find /path/to/pristine/u-boot -type l -printf '%P\n' | while read -r rel; do
+  tgt=$(readlink "/path/to/pristine/u-boot/$rel")
+  rm -f "$rel"; ln -s "$tgt" "$rel"
+done
+git add -A && git commit -m '恢复上游符号链接'
+```
+
+目录型链接（`scripts/dtc/include-prefixes/*`）要先 `rm -rf` 再建链接，否则 `ln` 会把链接建到目录**里面**去。
+
+**坑 2：`.S` 汇编文件被 `.gitignore` 吞掉。** Linux 内核的 `.gitignore` 里有一行 `*.s`（本意是防止大小写不敏感的文件系统产生 `.s`/`.S` 重名）。Windows 大小写不敏感，于是 `arch/**/*.S` 全部被当成"已忽略"，`git add` 静默跳过 —— **1344 个汇编文件一个都没进仓库**，其中就包括 ARM 的启动代码 `arch/arm/kernel/head.S`。
+
+解法是强制加入，并让它成为常态：
+
+```bash
+git add -A -f .          # -f 越过 .gitignore，把 *.S / *.pem / *.bin 一并纳入
+git commit -m '补齐被上游 .gitignore 漏掉的源文件'
+```
+
+`tools/01-check-sources.sh` 现在会直接检查这件事：`arch/` 下 `.S` 少于 500 个就判失败。**这个检查就是在 Beelink 第一次编译失败后才加上的**，它能挡住同类问题再次发生。
+
+一句话总结：**Windows 上只做编辑，编译与提交符号链接交给 Linux**。
+
+## 七、在 Beelink 上编译
+
+Beelink（局域网 192.168.1.52）专门留了一个多仓编译目录，和 Windows 侧是同一套 git 历史：
+
+```
+/vol1/1000/DATA/Study/IMX6/build/starter-repo     ← 多仓工作区（五仓）
+/vol1/1000/DATA/Study/IMX6/build/src              ← 旧的单仓源码（保留作符号链接参照）
+```
+
+**编译**（容器里跑，宿主没有交叉编译器）：
+
+```bash
+cd /vol1/1000/DATA/Study/IMX6/build/starter-repo
+sudo docker run --rm -v $PWD:/work im6-build:ubuntu24 \
+     bash -lc 'cd /work && bash tools/build-all.sh'
+```
+
+实测：从零到出 `imx6ull-mini-sdcard.img` 约 **6 分钟**（U-Boot 1 分 + 内核 4 分 + 其余 1 分），日志 `片段 103 条全部生效`，`verify-image.sh` 六段全绿。
+
+**双端同步**：Beelink 上的 git 没有 HTTPS 助手（打包版 git 缺 `git-remote-https`），也没配 GitHub 的 SSH key，所以它的同步走局域网 SSH，由 Windows 侧发起：
+
+```powershell
+# Windows → Beelink（把本地的提交推过去，Beelink 工作区自动更新）
+git push beelink main                     # 在 starter 仓库
+git push beelink main                     # 在 sources/linux-7.3.6 等各仓里同样一条
+
+# Beelink → Windows（把在 Beelink 上产生/修复的提交拉回来）
+git fetch beelink && git reset --hard beelink/main
+```
+
+Beelink 那边的仓库都设了 `receive.denyCurrentBranch=updateInstead`，所以 `git push` 会同时更新它的工作区文件 —— 推完直接就能编，不用再 `git checkout` 一次。
+
+远端名字约定：
+
+| 远端 | 指向 | 用途 |
+|---|---|---|
+| `origin` | GitHub | 对外发布、跨网络同步 |
+| `beelink` | `ssh://xuliyan@192.168.1.52/vol1/.../starter-repo` | 局域网直推/直拉，不出公网 |
+
+## 八、为什么不干脆只用单仓
 
 单仓的优点你已经享受到了：**一次 clone，断网就能编**。
 
