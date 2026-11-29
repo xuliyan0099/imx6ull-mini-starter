@@ -19,3 +19,7 @@ Thumbs.db
 
 # repo 元数据
 .repo/
+
+# Machine-local notes: host address, SSH keys, local paths.
+# Not project code, never committed.
+/local-notes/

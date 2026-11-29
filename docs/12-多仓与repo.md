@@ -169,60 +169,19 @@ git commit -m '补齐被上游 .gitignore 漏掉的源文件'
 
 一句话总结：**Windows 上只做编辑，编译与提交符号链接交给 Linux**。
 
-## 七、在 Beelink 上编译
+## 七、在 Linux 主机上编译
 
-Beelink（局域网 192.168.1.52）专门留了一个多仓编译目录，和 Windows 侧是同一套 git 历史：
-
-```
-/vol1/1000/DATA/Study/IMX6/build/starter-repo     ← 多仓工作区（五仓）
-/vol1/1000/DATA/Study/IMX6/build/src              ← 旧的单仓源码（保留作符号链接参照）
-```
-
-**编译**（容器里跑，宿主没有交叉编译器）：
+Windows 侧只负责编辑，编译放到 Linux 上做——Windows 没有真正的符号链接，`.S` 与 `.s` 也分不开（见上一节的坑）。任意一台装了 docker 的 Linux 主机都可以：
 
 ```bash
-cd /vol1/1000/DATA/Study/IMX6/build/starter-repo
-sudo docker run --rm -v $PWD:/work im6-build:ubuntu24 \
+cd <工程根目录>
+sudo docker run --rm -v $PWD:/work <带 ARM 交叉工具链的镜像> \
      bash -lc 'cd /work && bash tools/build-all.sh'
 ```
 
 实测：从零到出 `imx6ull-mini-sdcard.img` 约 **6 分钟**（U-Boot 1 分 + 内核 4 分 + 其余 1 分），日志 `片段 103 条全部生效`，`verify-image.sh` 六段全绿。
 
-**双端同步靠 GitHub 当总线**：Beelink 上的 git 是打包版，缺 `git-remote-https`，`git clone https://…` 会直接报 `git: 'remote-https' is not a git command`；但 22 端口是通的，所以给 Beelink 走 SSH。账号级 SSH key 没法用 API 注册（token 缺 `write:public_key`），而 GitHub 不允许同一把 key 注册两次（`422 key is already in use`），因此**一个仓一把部署密钥**（deploy key，读写权限，仓库级最小授权）：
-
-```
-~/.ssh/id_ed25519_starter    → imx6ull-mini-starter
-~/.ssh/id_ed25519_uboot      → imx6ull-mini-starter-uboot
-~/.ssh/id_ed25519_linux      → imx6ull-mini-starter-linux
-~/.ssh/id_ed25519_busybox    → imx6ull-mini-starter-busybox
-~/.ssh/id_ed25519_lvgl       → imx6ull-mini-starter-lvgl
-```
-
-每个仓各配一条，把密钥钉死在仓库里，互不串用：
-
-```bash
-git remote add origin git@github.com:xuliyan0099/imx6ull-mini-starter-linux.git
-git config core.sshCommand "ssh -i $HOME/.ssh/id_ed25519_linux -o IdentitiesOnly=yes"
-```
-
-于是两端对称，谁改谁推，另一头拉：
-
-```bash
-# Beelink 上（五仓各自）—— 直接进 GitHub，不经 Windows 中转
-git add -A && git commit -m "…" && git push origin main
-
-# Windows 上
-git pull origin main            # 在对应仓里执行
-```
-
-**局域网通道仍然留着当备份**，公网断了也能同步：Windows 侧各仓有远端 `beelink`，Beelink 那五个仓设了 `receive.denyCurrentBranch=updateInstead`，所以 `git push beelink main` 会顺手更新它的工作区文件，推完直接就能编，不用再 `git checkout`。
-
-远端名字约定：
-
-| 远端 | 在哪端 | 指向 | 用途 |
-|---|---|---|---|
-| `origin` | 两端 | GitHub（SSH，Beelink 走部署密钥） | 主同步总线，提交最终落 GitHub |
-| `beelink` | 仅 Windows | `ssh://xuliyan@192.168.1.52/vol1/.../starter-repo` | 局域网直推/直拉，断网兜底 |
+两台机器之间靠 GitHub 同步：谁改谁 `git push origin main`，另一头 `git pull origin main`。主机名、目录、SSH 密钥这些属于本地环境，各机器自己记，不入库。
 
 ## 八、为什么不干脆只用单仓
 
