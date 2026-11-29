@@ -69,15 +69,29 @@ expect_line "$SRC/lvgl-9.6.0/include/lvgl/lv_version.h" 'VERSION_MINOR\s+6' "次
 # ---- 污染检查 -------------------------------------------------------------
 echo
 echo "[干净度检查]"
-if [ -n "$(find "$SRC" -maxdepth 3 -name '.git' -print -quit 2>/dev/null)" ]; then
-  bad "sources/ 里残留 .git"
+# 多仓布局：sources/<树>/.git 是正常的，每棵树本来就是一个独立仓库；
+# 只把更深层的嵌套 .git 当污染（说明树里被塞了别的仓库或子模块）
+STRAY_GIT="$(find "$SRC" -mindepth 3 -name '.git' -print -quit 2>/dev/null)"
+if [ -n "$STRAY_GIT" ]; then
+  bad "源码树内部有嵌套 .git：$STRAY_GIT"
 else
-  ok "无 .git 残留"
+  ok "无嵌套 .git（四棵树各自是独立仓库，这是期望状态）"
 fi
-if [ -n "$(find "$SRC" -maxdepth 3 -name '*.tar.*' -print -quit 2>/dev/null)" ]; then
-  bad "sources/ 里存在压缩包（应按要求直接放源码树）"
+REPO_N=0
+for d in u-boot-2026.10 linux-7.3.6 busybox-1.38.0 lvgl-9.6.0; do
+  [ -e "$SRC/$d/.git" ] && REPO_N=$((REPO_N+1))
+done
+if [ "$REPO_N" -eq 4 ]; then
+  ok "四棵树都是 git 仓库（git 模式）"
 else
-  ok "无 .tar.* 压缩包"
+  ok "四棵树中有 $REPO_N 个是 git 仓库（纯拷贝模式，不影响编译）"
+fi
+# 顶层不许出现压缩包；树内部上游自带的测试数据（*.tar.*）不算
+TOPDIR_TAR="$(find "$SRC" -maxdepth 1 \( -name '*.tar.*' -o -name '*.tgz' -o -name '*.zip' \) -print -quit 2>/dev/null)"
+if [ -n "$TOPDIR_TAR" ]; then
+  bad "sources/ 顶层存在压缩包（应按要求直接放源码树）：$TOPDIR_TAR"
+else
+  ok "顶层无压缩包"
 fi
 if [ -n "$(find "$SRC/linux-7.3.6" -maxdepth 1 -name '.config' -print -quit 2>/dev/null)" ]; then
   bad "linux 源码树里有残留 .config"
