@@ -33,7 +33,7 @@ echo
 echo "[U-Boot 2026.10]"
 expect_file "$SRC/u-boot-2026.10/Makefile"                       "顶层 Makefile"
 expect_file "$SRC/u-boot-2026.10/configs/mx6ull_alientek_mini_defconfig" "板级 defconfig"
-expect_file "$SRC/u-boot-2026.10/arch/arm/cpu/armv7/mx6/"        "arch/arm/cpu/armv7/mx6 目录占位"
+expect_file "$SRC/u-boot-2026.10/arch/arm/mach-imx/mx6/clock.c"    "i.MX6 时钟初始化（mach-imx/mx6）"
 expect_line "$SRC/u-boot-2026.10/Makefile" 'VERSION\s*=\s*2026'  "版本 = 2026"
 expect_line "$SRC/u-boot-2026.10/Makefile" 'PATCHLEVEL\s*=\s*10' "版本补丁号 = 10"
 
@@ -97,6 +97,14 @@ if [ -n "$(find "$SRC/linux-7.3.6" -maxdepth 1 -name '.config' -print -quit 2>/d
   bad "linux 源码树里有残留 .config"
 else
   ok "无残留 .config"
+fi
+# 大小写坑：Linux 内核 .gitignore 里有 `*.s`，在 Windows 大小写不敏感的文件系统上
+# 会把所有 .S 汇编文件一起忽略掉，clone 出来就少 1300 多个启动/中断汇编
+ASM_N="$(find "$SRC/linux-7.3.6/arch" -name '*.S' 2>/dev/null | wc -l)"
+if [ "$ASM_N" -ge 500 ]; then
+  ok "linux 汇编文件齐备（arch/ 下 $ASM_N 个 .S）"
+else
+  bad "linux 汇编文件缺失（arch/ 下只有 $ASM_N 个 .S，正常 1300+）"
 fi
 
 echo
