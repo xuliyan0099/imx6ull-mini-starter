@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  imx6ull-mini-starter 多仓清单（repo manifest）
+
+  用法：
+    git clone git@github.com:xuliyan0099/imx6ull-mini-starter.git work && cd work
+    repo init -u git@github.com:xuliyan0099/imx6ull-mini-starter.git -b main
+    repo sync -c -j4
+
+  说明：
+    · 本仓库（imx6ull-mini-starter）自己就是 manifest 仓库，同时装着 board/ tools/ docs/ app/
+    · 四棵上游源码树各是一个独立仓库，sync 后落在 sources/ 下，路径与构建脚本约定的完全一致
+    · 换 HTTPS 拉取：把 remote 的 fetch 改成 https://github.com/xuliyan0099
+-->
+<manifest>
+
+  <remote name="github"
+          fetch="ssh://git@github.com/xuliyan0099"
+          review="https://github.com/xuliyan0099" />
+
+  <default remote="github"
+           revision="main"
+           sync-j="4" />
+
+  <!-- 上游源码树：与 tag 发布的 tarball 内容一致，仅多一个根 .gitattributes 锁定行尾 -->
+  <project name="imx6ull-mini-starter-uboot"   path="sources/u-boot-2026.10" />
+  <project name="imx6ull-mini-starter-linux"   path="sources/linux-7.3.6"    />
+  <project name="imx6ull-mini-starter-busybox" path="sources/busybox-1.38.0" />
+  <project name="imx6ull-mini-starter-lvgl"    path="sources/lvgl-9.6.0"     />
+
+</manifest>

@@ -25,24 +25,52 @@
 
 U-Boot 构建日志末尾那句 `片段 103 条全部生效` 是这套工程的核心自检：Kconfig 在 `depends on` 不满足时会**静默丢弃**选项、`make` 照样成功退出，不核对的话你只会在板子上发现"怎么没有 i2c 命令"。
 
+## 先把代码拿全（五个仓库）
+
+本工程按 `repo` 多仓组织：本仓库只放板级配置与脚本，四棵上游源码树各自独立成仓。
+
+**方式一：repo（推荐，Linux / WSL）**
+
+```bash
+git clone git@github.com:xuliyan0099/imx6ull-mini-starter.git work && cd work
+repo init -u git@github.com:xuliyan0099/imx6ull-mini-starter.git -b main
+repo sync -c -j4        # 四棵树落到 sources/ 下，约 2 GB
+```
+
+**方式二：纯 git，五条命令**（Windows 上不想装 repo 就用这个）
+
+```powershell
+git clone git@github.com:xuliyan0099/imx6ull-mini-starter.git work
+cd work
+git clone git@github.com:xuliyan0099/imx6ull-mini-starter-uboot.git   sources/u-boot-2026.10
+git clone git@github.com:xuliyan0099/imx6ull-mini-starter-linux.git   sources/linux-7.3.6
+git clone git@github.com:xuliyan0099/imx6ull-mini-starter-busybox.git sources/busybox-1.38.0
+git clone git@github.com:xuliyan0099/imx6ull-mini-starter-lvgl.git    sources/lvgl-9.6.0
+```
+
+两种方式得到的目录结构完全一致，之后按下面的四条命令走。多仓的取舍、锁版本、`repo` 常见坑都在 `docs/12-多仓与repo.md`。
+
 ## 目录长什么样
 
 ```
 imx6ull-mini-starter/
+├── default.xml     ← repo 清单：四棵源码树各自是独立仓库（见 docs/12）
 ├── board/          ← 你要改的东西都在这（板级配置，文本、可读、可 diff）
 │   ├── uboot/        defconfig + uboot-fragment.cfg（103 项）+ 两个补丁
 │   ├── linux/        dts + kernel.config + trim-disabled.cfg（裁剪清单）
 │   ├── busybox/      busybox.config（CONFIG_STATIC=y）
 │   └── rootfs/       etc/inittab、etc/init.d/rcS、fstab、profile
 ├── app/lvgl/       ← LVGL 仪表盘应用（改界面改这里）
-├── sources/        ← 四棵上游源码树，原样封存，构建时直接用（2.07 GB / 104k 文件）
+├── sources/        ← 四棵上游源码树，原样封存，构建时直接用（2.07 GB / 15 万文件）
 │   ├── u-boot-2026.10/   linux-7.3.6/   busybox-1.38.0/   lvgl-9.6.0/
 │   └── VERSIONS.md
 ├── tools/          ← 九个构建脚本，每个都能单独跑
-├── docs/           ← 13 篇文档，每篇都有"照敲 + 自检 + 卡住了看这里"
+├── docs/           ← 14 篇文档，每篇都有"照敲 + 自检 + 卡住了看这里"
 ├── build/          ← 编译中间产物（不入库）
 └── out/            ← 最终产物（不入库）
 ```
+
+`sources/` 下的四个目录是四个**独立 Git 仓库**（`imx6ull-mini-starter-uboot/-linux/-busybox/-lvgl`），由 `default.xml` 编排、用 `repo sync` 或 `git clone` 检出；本仓库不跟踪它们（`.gitignore` 已排除），所以改内核只推内核那个仓，不牵动另外三棵。
 
 ## 四条命令
 
@@ -92,6 +120,7 @@ bash tools/verify-image.sh      # 六段产物自检 + 生成 SHA256SUMS
 | `docs/09-网络启动TFTP_NFS.md` | TFTP + NFS 根，改内核不用重做镜像 |
 | `docs/10-故障排查手册.md` | 按"你看到的最后一行字"查 |
 | `docs/11-完整复现校验.md` | 干净机器复演 + 断网验证 + sha256 对照 |
+| `docs/12-多仓与repo.md` | 四仓拆分、`repo init/sync` 用法、Windows 与 WSL 的坑 |
 | `docs/A-U-Boot命令速查.md` | 87 个命令的分组速查 + 实操序列 |
 | `docs/B-内核配置逐项说明.md` | 每个 CONFIG 为什么留、为什么删 |
 

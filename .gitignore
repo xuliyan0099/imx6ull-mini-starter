@@ -10,3 +10,12 @@ Thumbs.db
 
 # 局部构建日志
 *.log
+
+# sources/ 下四棵上游源码树是多仓独立仓库（见 default.xml 与 docs/12）
+# 本仓库里已带一份完整副本，但改成 repo 模式后它们由 repo sync 检出，
+# 不该再被本仓库跟踪，否则 git status 会被 15 万个文件淹没
+/sources/*
+!/sources/VERSIONS.md
+
+# repo 元数据
+.repo/
